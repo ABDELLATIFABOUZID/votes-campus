@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Votes campus — UM6P</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/vue@3.5.26/dist/vue.global.prod.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header class="site-header">
+      <div class="shell header-content">
+        <span class="brand"><span class="brand-mark" aria-hidden="true">✓</span> Votes campus</span>
+        <div v-if="user" class="session" v-cloak>
+          <span>{{ user.email }}</span>
+          <button class="secondary" type="button" :disabled="busy" @click="logout">Se déconnecter</button>
+        </div>
+        <span v-else class="campus" v-cloak>UM6P</span>
+      </div>
+    </header>
+    <main class="shell">
+      <div class="hero">
+        <h1>Événements du campus</h1>
+        <p>Vote pour les événements proposés et suis les résultats en direct.</p>
+      </div>
+      <noscript>Active JavaScript pour utiliser cette application.</noscript>
+      <p v-if="authLoading" role="status" v-cloak>Chargement de la session…</p>
+      <section v-else-if="!configured" class="panel form-panel" v-cloak>
+        <h2>Configuration Firebase</h2>
+        <p>Renseigne la configuration Web du projet Firebase dans <code>public/config.js</code>, puis actualise la page. Le fichier README détaille les étapes.</p>
+      </section>
+      <section v-else-if="!user" class="panel form-panel" v-cloak>
+        <h2>{{ mode === 'signup' ? 'Inscription' : 'Connexion' }}</h2>
+        <p>Utilise ton adresse universitaire <strong>@{{ universityDomain }}</strong>.</p>
+        <form @submit.prevent="authenticate">
+          <label for="email">Adresse e-mail</label>
+          <input id="email" v-model.trim="email" type="email" autocomplete="username"
+                 :placeholder="'prenom.nom@' + universityDomain" :disabled="busy" required>
+          <label for="password">Mot de passe</label>
+          <input id="password" v-model="password" type="password"
+                 :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
+                 :minlength="mode === 'signup' ? 6 : null" :disabled="busy" required>
+          <button class="primary" :disabled="busy" type="submit">
+            {{ busy ? 'Patiente…' : mode === 'signup' ? 'Créer un compte' : 'Se connecter' }}
+          </button>
+        </form>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button class="text-button" :disabled="busy" type="button"
+                @click="changeMode(mode === 'signup' ? 'signin' : 'signup')">
+          {{ mode === 'signup' ? 'J’ai déjà un compte' : 'Créer un compte universitaire' }}
+        </button>
+      </section>
+      <section v-else-if="!authorized" class="panel form-panel" v-cloak>
+        <template v-if="user.emailVerified">
+          <h2>Adresse universitaire requise</h2>
+          <p>Connecte-toi avec une adresse @{{ universityDomain }} pour accéder au vote.</p>
+        </template>
+        <template v-else>
+          <h2>Vérifie ton adresse e-mail</h2>
+          <p>Ouvre le lien de vérification envoyé à <strong>{{ user.email }}</strong>, puis reviens ici.</p>
+          <div class="actions">
+            <button class="primary" type="button" :disabled="busy" @click="checkVerification">J’ai vérifié mon adresse</button>
+            <button class="secondary" type="button" :disabled="busy" @click="resendVerification">Renvoyer l’e-mail</button>
+          </div>
+        </template>
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+      </section>
+      <section v-else aria-label="Événements" v-cloak>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="eventsLoading" role="status">Chargement des événements…</p>
+        <p v-else-if="eventsError" class="error" role="alert">{{ eventsError }}</p>
+        <p v-else-if="!events.length" class="panel" role="status">Aucun événement proposé pour le moment.</p>
+        <div v-else class="events">
+          <event-card v-for="event in events" :key="user.uid + ':' + event.id" :event="event" :user-id="user.uid"></event-card>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <template id="event-card">
+    <article class="panel event">
+      <img v-if="event.img" :src="event.img" alt="" loading="lazy">
+      <div class="event-body">
+        <p class="date">{{ date }}</p>
+        <h2>{{ event.title }}</h2>
+        <p class="description">{{ event.description }}</p>
+        <p v-if="event.isFree === true" class="price">Gratuit</p>
+        <p v-else-if="event.isFree === false && typeof event.Price === 'number'" class="price">{{ event.Price }} MAD</p>
+        <div class="vote-labels">
+          <span><strong>{{ event.yesVotes }}</strong> Yes</span>
+          <span><strong>{{ event.noVotes }}</strong> No</span>
+        </div>
+        <div v-if="vote" class="receipt" role="status">
+          Ton vote <strong>{{ vote === 'yes' ? 'Yes' : 'No' }}</strong>
+          <span v-if="status"> · {{ status }}</span>
+        </div>
+        <div v-else class="vote-actions">
+          <button class="primary" type="button" :disabled="loading || submitting"
+                  :aria-label="'Voter Yes pour ' + event.title" @click="submitVote('yes')">Yes</button>
+          <button class="secondary" type="button" :disabled="loading || submitting"
+                  :aria-label="'Voter No pour ' + event.title" @click="submitVote('no')">No</button>
+        </div>
+        <p v-if="submitting" role="status">Enregistrement du vote…</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+      </div>
+    </article>
+  </template>
+</body>
+</html>
