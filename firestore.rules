@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isStudent() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('^[^@]+@uca[.]ac[.]ma$');
+    }
+
+    function incrementsOneCounter(before, after, vote) {
+      return after.diff(before).affectedKeys().hasOnly(['yesVotes', 'noVotes'])
+        && ((vote == 'yes' && after.yesVotes == before.yesVotes + 1
+                           && after.noVotes == before.noVotes)
+         || (vote == 'no' && after.noVotes == before.noVotes + 1
+                          && after.yesVotes == before.yesVotes));
+    }
+
+    match /events/{eventId} {
+      function eventPath() {
+        return /databases/$(database)/documents/events/$(eventId);
+      }
+
+      function studentVotePath() {
+        return /databases/$(database)/documents/events/$(eventId)/votes/$(request.auth.uid);
+      }
+
+      allow read: if isStudent();
+
+      // Le compteur ne peut changer que si le premier vote est créé en même temps.
+      allow update: if isStudent()
+        && !exists(studentVotePath())
+        && incrementsOneCounter(resource.data, request.resource.data, getAfter(studentVotePath()).data.vote);
+
+      match /votes/{userId} {
+        allow get: if isStudent() && request.auth.uid == userId;
+
+        // Le document est créé une seule fois et doit correspondre au compteur modifié.
+        allow create: if isStudent() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['vote', 'createdAt'])
+          && request.resource.data.createdAt == request.time
+          && incrementsOneCounter(get(eventPath()).data, getAfter(eventPath()).data, request.resource.data.vote);
+      }
+    }
+  }
+}
